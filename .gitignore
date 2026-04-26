@@ -305,3 +305,9 @@ Thumbs.db
 
 # MyST build artifacts from repository root
 _build/
+
+# Manual test exports
+Tests/*.pdf
+Tests/*.mhtml
+Tests/*.html
+Tests/*.png

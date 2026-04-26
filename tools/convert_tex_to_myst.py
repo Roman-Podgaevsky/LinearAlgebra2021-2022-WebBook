@@ -11,6 +11,16 @@ SRC_DIR = ROOT / "Lectures"
 DST_DIR = ROOT / "book" / "lectures"
 MYST_FILE = ROOT / "book" / "myst.yml"
 
+MATRIX_ENV_NAMES = (
+    "pmatrix",
+    "bmatrix",
+    "Bmatrix",
+    "vmatrix",
+    "Vmatrix",
+    "matrix",
+    "smallmatrix",
+)
+
 
 def lecture_number_from_name(path: Path) -> str:
     match = re.search(r"lecture(\d+)", path.stem, flags=re.IGNORECASE)
@@ -27,8 +37,46 @@ def protect_lecture_marker(text: str) -> str:
     )
 
 
+def extract_main_matrix(block: str) -> str | None:
+    for env in MATRIX_ENV_NAMES:
+        match = re.search(
+            rf"\\begin\{{{env}\}}.*?\\end\{{{env}\}}",
+            block,
+            flags=re.DOTALL,
+        )
+        if match:
+            return match.group(0)
+
+    return None
+
+
+def simplify_tabular_in_math(body: str) -> str:
+    def repl(match: re.Match[str]) -> str:
+        block = match.group(0)
+        matrix = extract_main_matrix(block)
+
+        if matrix:
+            return matrix
+
+        return r"\text{табличная схема}"
+
+    return re.sub(
+        r"\\begin\{tabular\}\{[^{}]*\}.*?\\end\{tabular\}",
+        repl,
+        body,
+        flags=re.DOTALL,
+    )
+
+
 def normalize_math_body(body: str, env: str | None = None) -> str:
     body = body.strip()
+    body = simplify_tabular_in_math(body)
+
+    # Убираем вложенные $ внутри защищённого display math.
+    body = re.sub(r"(?<!\\)\$", "", body)
+
+    body = body.replace(r"\textstyle", "")
+    body = body.replace(r"\displaystyle", "")
 
     if env in {"align", "align*"}:
         body = "\\begin{aligned}\n" + body + "\n\\end{aligned}"
@@ -118,9 +166,131 @@ def run_pandoc_text(text: str) -> str:
     return result.stdout
 
 
+def replace_custom_macros_after_pandoc(text: str) -> str:
+    text = re.sub(
+        r"\\MatrixDim\{([^{}]+)\}\{([^{}]+)\}",
+        lambda m: rf"\operatorname{{Mat}}_{{{m.group(1)}\times {m.group(2)}}}(\mathbb{{R}})",
+        text,
+    )
+
+    text = re.sub(
+        r"\\Matrix\{([^{}]+)\}",
+        lambda m: rf"\operatorname{{Mat}}_{{{m.group(1)}}}(\mathbb{{R}})",
+        text,
+    )
+
+    text = re.sub(
+        r"\\Vector\{([^{}]+)\}",
+        lambda m: rf"\mathbb{{R}}^{{{m.group(1)}}}",
+        text,
+    )
+
+    text = re.sub(r"\\tr\b", r"\\operatorname{tr}", text)
+
+    return text
+
+
+def indent_markdown_block(block: str, spaces: int = 2) -> str:
+    prefix = " " * spaces
+    return "\n".join(
+        prefix + line if line.strip() else line
+        for line in block.strip().splitlines()
+    )
+
+
+def fix_matrix_list_items_after_pandoc(text: str) -> str:
+    matrix_envs = "|".join(MATRIX_ENV_NAMES)
+
+    pattern = re.compile(
+        rf"(?ms)^-\s*\$A\s*=\s*\n+"
+        rf"\$\$\s*\n?"
+        rf"(?P<matrix>\\begin\{{(?P<env>{matrix_envs})\}}.*?\\end\{{(?P=env)\}})"
+        rf"\s*\n?\$\$\s*"
+        rf"(?:--\s*)?(?P<desc>.*?)(?=\n\n|\Z)"
+    )
+
+    def repl(match: re.Match[str]) -> str:
+        matrix = match.group("matrix").strip()
+        desc = match.group("desc").strip()
+
+        display_math = f"""$$
+A =
+{matrix}
+$$"""
+
+        if desc:
+            return (
+                "-\n"
+                + indent_markdown_block(display_math)
+                + "\n\n"
+                + indent_markdown_block(desc)
+            )
+
+        return "-\n" + indent_markdown_block(display_math)
+
+    text = pattern.sub(repl, text)
+
+    pattern_inline = re.compile(
+        rf"(?ms)^-\s*\$A\s*=\s*"
+        rf"(?P<matrix>\\begin\{{(?P<env>{matrix_envs})\}}.*?\\end\{{(?P=env)\}})"
+        rf"\s*\$\s*--\s*(?P<desc>.*?)(?=\n\n|\Z)"
+    )
+
+    def repl_inline(match: re.Match[str]) -> str:
+        matrix = match.group("matrix").strip()
+        desc = match.group("desc").strip()
+
+        display_math = f"""$$
+A =
+{matrix}
+$$"""
+
+        return (
+            "-\n"
+            + indent_markdown_block(display_math)
+            + "\n\n"
+            + indent_markdown_block(desc)
+        )
+
+    return pattern_inline.sub(repl_inline, text)
+
+
 def postprocess(text: str, lecture_number: str) -> str:
     text = text.replace("\\<\\<", "«")
     text = text.replace("\\>\\>", "»")
+
+    text = re.sub(
+        r"(?m)^(#+)\s+(.+?)\s+\{#[^}]+\}\s*$",
+        r"\1 \2",
+        text,
+    )
+
+    text = re.sub(
+        r"(?m)^:::\s*claim\*?\s*$",
+        ":::{note} Утверждение",
+        text,
+    )
+
+    text = re.sub(
+        r"(?m)^:::\s*definition\*?\s*$",
+        ":::{important} Определение",
+        text,
+    )
+
+    text = re.sub(
+        r"(?m)^:::\s*proof\s*$",
+        ":::{dropdown} Доказательство",
+        text,
+    )
+
+    text = re.sub(
+        r"(?m)^\[\]\{#[^}]+\}\s*",
+        "",
+        text,
+    )
+
+    text = text.replace("*Proof.* ", "")
+    text = text.replace("*Proof.*", "")
 
     text = re.sub(
         r"(?m)^####\s+",
@@ -151,6 +321,9 @@ def postprocess(text: str, lecture_number: str) -> str:
             text,
             count=1,
         )
+
+    text = replace_custom_macros_after_pandoc(text)
+    text = fix_matrix_list_items_after_pandoc(text)
 
     text = re.sub(r"\n{3,}", "\n\n", text)
 
