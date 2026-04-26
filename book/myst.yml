@@ -1,0 +1,12 @@
+version: 1
+
+project:
+  title: Linear Algebra
+  description: Web version of the linear algebra course
+  github: Roman-Podgaevsky/LinearAlgebra2021-2022-WebBook
+  toc:
+    - file: index.md
+    - file: lectures/lecture01.md
+
+site:
+  template: book-theme

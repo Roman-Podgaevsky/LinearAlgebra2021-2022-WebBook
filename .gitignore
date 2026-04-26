@@ -284,3 +284,24 @@ Plotting/
 
 # Ignore compiled file
 # main.pdf
+
+# MyST / Jupyter Book build artifacts
+book/_build/
+book/.myst/
+book/.jupyter_cache/
+
+# Python cache
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Virtual environments
+.venv/
+.env/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# MyST build artifacts from repository root
+_build/
