@@ -1,4 +1,4 @@
-﻿# Linear Algebra Lectures
+# Linear Algebra Lectures
 
 Web version of the linear algebra course.
 
